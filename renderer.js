@@ -5,27 +5,31 @@ require(["vs/editor/editor.main"], function () {
     monaco.languages.setMonarchTokensProvider("pseudocode", {
         tokenizer: {
             root: [
-                [/\b(BEGIN|END|IF|THEN|ELSE|ENDIF|FOR|DO|END|WHILE|ENDWHILE|REPEAT|UNTIL|OUTPUT|DISPLAY|SHOW|INPUT|GET|READ|PROCESS|CALCULATE)\b/, "keyword"],
+                [/\b(BEGIN|END|IF|THEN|ELSE|ENDIF|FOR|DO|END|WHILE|ENDWHILE|REPEAT|UNTIL|OUTPUT|DISPLAY|SHOW|INPUT|GET|READ|PROCESS|CALCULATE)\b/i, "keyword"],
                 [/"[^"]*"/, "string"],   // Strings inside double quotes
                 [/\b[0-9]+\b/, "number"], // Numbers
-                [/\b[A-Z_][A-Z0-9_]*\b/, "identifier"], // Variables
+                [/\b[A-Za-z_][A-Za-z0-9_]*\b/, "identifier"], // Variables - Allow both uppercase and lowercase
             ],
         },
     });
 
     // Define auto-indentation rules
     monaco.languages.setLanguageConfiguration("pseudocode", {
-        autoClosingPairs: [{ open: '"', close: '"' }],
+        autoClosingPairs: [
+            { open: '"', close: '"' },
+            { open: '(', close: ')' },
+            { open: '[', close: ']' }
+        ],
         brackets: [
             ["BEGIN", "END"],
             ["IF", "ENDIF"],
-            ["FOR", "END"],
+            ["FOR", "END FOR"],
             ["WHILE", "ENDWHILE"],
             ["REPEAT", "UNTIL"]
         ],
         indentationRules: {
-            increaseIndentPattern: /^\s*(IF|THEN|FOR|DO|WHILE|REPEAT).*$/,
-            decreaseIndentPattern: /^\s*(ENDIF|UNTIL|ENDWHILE).*$/,
+            increaseIndentPattern: /^\s*(BEGIN|IF|THEN|ELSE|FOR|DO|WHILE|REPEAT).*$/i,
+            decreaseIndentPattern: /^\s*(END|ENDIF|UNTIL|ENDWHILE).*$/i,
         }
     });
 
@@ -43,7 +47,7 @@ require(["vs/editor/editor.main"], function () {
     });
 
     // Create the Monaco Editor
-    editor = monaco.editor.create(document.getElementById("editorContainer"), {
+    let editor = monaco.editor.create(document.getElementById("editorContainer"), {
         value: "BEGIN\n    OUTPUT \"Hello, World!\"\nEND",
         language: "pseudocode",
         theme: "vs-dark",
@@ -51,24 +55,29 @@ require(["vs/editor/editor.main"], function () {
         automaticLayout: true
     });
 
+    // Make editor accessible globally
+    window.editor = editor;
+
     monaco.languages.registerCompletionItemProvider("pseudocode", {
         provideCompletionItems: function () {
             let suggestions = [
                 { label: "BEGIN", kind: monaco.languages.CompletionItemKind.Keyword, insertText: "BEGIN" },
                 { label: "END", kind: monaco.languages.CompletionItemKind.Keyword, insertText: "END" },
-                { label: "OUTPUT", kind: monaco.languages.CompletionItemKind.Function, insertText: "OUTPUT \"\"" },
-                { label: "DISPLAY", kind: monaco.languages.CompletionItemKind.Function, insertText: "DISPLAY \"\"" },
-                { label: "SHOW", kind: monaco.languages.CompletionItemKind.Function, insertText: "SHOW \"\"" },
-                { label: "INPUT", kind: monaco.languages.CompletionItemKind.Function, insertText: "INPUT \"\"" },
-                { label: "READ", kind: monaco.languages.CompletionItemKind.Function, insertText: "READ \"\"" },
-                { label: "GET", kind: monaco.languages.CompletionItemKind.Function, insertText: "GET \"\"" },
-                { label: "IF", kind: monaco.languages.CompletionItemKind.Keyword, insertText: "IF condition THEN\n    \nELSE\n    \nENDIF" },
-                { label: "FOR", kind: monaco.languages.CompletionItemKind.Keyword, insertText: "FOR i = 1 TO 10 DO\n    \nEND" },
-                { label: "WHILE", kind: monaco.languages.CompletionItemKind.Keyword, insertText: "WHILE condition\n    \nENDWHILE" },
-                { label: "REPEAT", kind: monaco.languages.CompletionItemKind.Keyword, insertText: "REPEAT\n    \nUNTIL condition" }
+                { label: "OUTPUT", kind: monaco.languages.CompletionItemKind.Function, insertText: "OUTPUT ${1:value}" },
+                { label: "DISPLAY", kind: monaco.languages.CompletionItemKind.Function, insertText: "DISPLAY ${1:value}" },
+                { label: "SHOW", kind: monaco.languages.CompletionItemKind.Function, insertText: "SHOW ${1:value}" },
+                { label: "INPUT", kind: monaco.languages.CompletionItemKind.Function, insertText: "INPUT ${1:variableName}" },
+                { label: "READ", kind: monaco.languages.CompletionItemKind.Function, insertText: "READ ${1:variableName}" },
+                { label: "GET", kind: monaco.languages.CompletionItemKind.Function, insertText: "GET ${1:variableName}" },
+                { label: "IF", kind: monaco.languages.CompletionItemKind.Keyword, insertText: "IF ${1:condition} THEN\n    ${2}\nENDIF" },
+                { label: "IF-ELSE", kind: monaco.languages.CompletionItemKind.Keyword, insertText: "IF ${1:condition} THEN\n    ${2}\nELSE\n    ${3}\nENDIF" },
+                { label: "FOR", kind: monaco.languages.CompletionItemKind.Keyword, insertText: "FOR ${1:i} = ${2:1} TO ${3:10} DO\n    ${4}\nEND FOR" },
+                { label: "WHILE", kind: monaco.languages.CompletionItemKind.Keyword, insertText: "WHILE ${1:condition}\n    ${2}\nENDWHILE" },
+                { label: "REPEAT", kind: monaco.languages.CompletionItemKind.Keyword, insertText: "REPEAT\n    ${1}\nUNTIL ${2:condition}" }
             ];
             return { suggestions: suggestions };
-        }
+        },
+        triggerCharacters: [" "]
     });
 
     // Function to format pseudo code
@@ -79,11 +88,21 @@ require(["vs/editor/editor.main"], function () {
 
         code.split("\n").forEach(line => {
             let trimmed = line.trim();
-            if (trimmed.match(/^(END|ENDIF|UNTIL|ENDWHILE)/)) indentLevel--;
+            // Check for end blocks before reducing indent level
+            if (trimmed.match(/^(END|ENDIF|UNTIL|ENDWHILE)/i)) indentLevel--;
 
-            formatted += indentSize.repeat(Math.max(indentLevel, 0)) + trimmed + "\n";
+            formatted += indentLevel > 0 ? indentSize.repeat(indentLevel) + trimmed + "\n" : trimmed + "\n";
 
-            if (trimmed.match(/^(BEGIN|IF|THEN|FOR|DO|WHILE|REPEAT)/)) indentLevel++;
+            // Check for start blocks after adding the line
+            if (trimmed.match(/^(BEGIN|IF|THEN|FOR|DO|WHILE|REPEAT)/i) && 
+                !trimmed.match(/ENDIF/i) && !trimmed.match(/ENDWHILE/i)) {
+                indentLevel++;
+            }
+            
+            // Handle ELSE - maintain same indentation level
+            if (trimmed.match(/^ELSE/i)) {
+                // No change to indentLevel
+            }
         });
 
         return formatted.trim();
@@ -91,7 +110,7 @@ require(["vs/editor/editor.main"], function () {
 });
 
 function runPseudoCode() {
-    let code = editor.getValue(); // Get code from Monaco Editor
+    let code = window.editor.getValue(); // Get code from Monaco Editor
     let lines = code.split("\n").map(line => line.trim());
     let outputDiv = document.getElementById("output");
     let variableDiv = document.getElementById("variables"); // Variable Viewer
@@ -105,168 +124,389 @@ function runPseudoCode() {
     let loopStack = []; // Loop tracking
     let ifStack = []; // IF-THEN-ELSE tracking
 
+    function evaluateCondition(condition, variables) {
+        // Handle multiple operators like "X > 5 AND Y < 10"
+        if (condition.includes(" AND ")) {
+            const parts = condition.split(" AND ");
+            return parts.every(part => evaluateCondition(part, variables));
+        }
+        if (condition.includes(" OR ")) {
+            const parts = condition.split(" OR ");
+            return parts.some(part => evaluateCondition(part, variables));
+        }
+        
+        // Handle standard comparison operators
+        let parts = condition.match(/([^<>=!]+)\s*(==|!=|>|<|>=|<=)\s*([^<>=!]+)/);
+        
+        if (!parts || parts.length < 4) {
+            throwError(`Invalid condition format: ${condition}`, -1);
+            return false;
+        }
+        
+        let [, left, operator, right] = parts;
+        left = left.trim();
+        right = right.trim();
+        
+        // Convert left and right to their proper values
+        left = isNaN(left) ? (variables[left] !== undefined ? variables[left] : 0) : parseFloat(left);
+        right = isNaN(right) ? (variables[right] !== undefined ? variables[right] : 0) : parseFloat(right);
+    
+        console.log(`Evaluating Condition: ${left} ${operator} ${right}`);
+    
+        switch (operator) {
+            case ">": return left > right;
+            case "<": return left < right;
+            case ">=": return left >= right;
+            case "<=": return left <= right;
+            case "==": return left == right;
+            case "!=": return left != right;
+            default: 
+                throwError(`Unknown operator: ${operator}`, -1);
+                return false;
+        }
+    }
+    
+    function throwError(message, lineNumber) {
+        throw new Error(`${message}${lineNumber >= 0 ? ' at line ' + (lineNumber + 1) : ''}`);
+    }
+    
+    // Function to update the Variable Viewer
+    function updateVariableViewer(variables) {
+        let variableDiv = document.getElementById("variables");
+        variableDiv.innerHTML = "<h3>Variables</h3>";
+        
+        // Sort variables alphabetically for easier viewing
+        Object.keys(variables).sort().forEach(varName => {
+            let valueDisplay = variables[varName];
+            // Format string values with quotes
+            if (typeof valueDisplay === 'string') {
+                valueDisplay = `"${valueDisplay}"`;
+            }
+            variableDiv.innerHTML += `<p><strong>${varName}</strong>: ${valueDisplay} (${typeof variables[varName]})</p>`;
+        });
+    }
+
     try {
         while (i < lines.length) {
-            let line = lines[i].toUpperCase().trim();
+            let line = lines[i].trim();
+            let upperLine = line.toUpperCase();
+
+            // Skip empty lines and comments
+            if (line === "" || line.startsWith("//")) {
+                i++;
+                continue;
+            }
 
             // BEGIN - Push to Stack
-            if (line.startsWith("BEGIN")) {
+            if (upperLine.startsWith("BEGIN")) {
                 stack.push("BEGIN");
             }
 
             // OUTPUT / DISPLAY / SHOW statements
-            else if (line.startsWith("OUTPUT") || line.startsWith("DISPLAY") || line.startsWith("SHOW")) {
-                let text = line.split(" ").slice(1).join(" ");
-                outputDiv.innerHTML += (variables[text] !== undefined ? variables[text] : text) + "<br>";
+            else if (upperLine.startsWith("OUTPUT") || upperLine.startsWith("DISPLAY") || upperLine.startsWith("SHOW")) {
+                let command = upperLine.split(" ")[0];
+                let text = line.substring(command.length).trim();
+                
+                // Handle quoted strings
+                if (text.startsWith('"') && text.endsWith('"')) {
+                    text = text.substring(1, text.length - 1);
+                    outputDiv.innerHTML += text + "<br>";
+                } 
+                // Handle variable output
+                else {
+                    if (variables[text] !== undefined) {
+                        outputDiv.innerHTML += variables[text] + "<br>";
+                    } else {
+                        throwError(`Unknown variable: ${text}`, i);
+                    }
+                }
             }
 
-            // Variable Assignment (e.g., X = 5 or X = X + 1), but avoid IF/UNTIL conditions
-            else if (line.includes("=") && !/^(IF|UNTIL|WHILE)/.test(line)) {
+            // INPUT / GET / READ statements
+            else if (upperLine.startsWith("INPUT") || upperLine.startsWith("GET") || upperLine.startsWith("READ")) {
+                let command = upperLine.split(" ")[0];
+                let varName = line.substring(command.length).trim();
+                
+                // Remove quotes if present
+                if (varName.startsWith('"') && varName.endsWith('"')) {
+                    varName = varName.substring(1, varName.length - 1);
+                }
+                
+                // For simplicity in this emulator, prompt the user
+                let value = prompt(`Enter value for ${varName}:`);
+                
+                // Try to convert to number if possible
+                if (!isNaN(value)) {
+                    value = Number(value);
+                }
+                
+                variables[varName] = value;
+                variableTypes[varName] = typeof value;
+                updateVariableViewer(variables);
+                outputDiv.innerHTML += `Input received for ${varName}<br>`;
+            }
+
+            // Variable Assignment (e.g., X = 5 or X = X + 1)
+            else if (line.includes("=") && !/^(IF|UNTIL|WHILE|FOR)/i.test(upperLine)) {
                 let [varName, expression] = line.split("=").map(s => s.trim());
-            
-                // Ensure varName is a valid identifier (letters + numbers, no spaces)
-                if (!/^[A-Z][A-Z0-9]*$/i.test(varName)) {
+                
+                // Ensure varName is a valid identifier
+                if (!/^[A-Za-z][A-Za-z0-9_]*$/i.test(varName)) {
                     throwError(`Invalid variable name: ${varName}`, i);
                 }
-            
+                
                 try {
-                    // Replace variable names with their values before evaluation
-                    let evalExpression = expression.replace(/\b[A-Z_][A-Z0-9]*\b/g, match => {
+                    // Replace variable names with their values
+                    let evalExpression = expression.replace(/\b[A-Za-z_][A-Za-z0-9_]*\b/gi, match => {
                         if (variables.hasOwnProperty(match)) {
-                            return variables[match]; // Replace with actual value
+                            let val = variables[match];
+                            // Return strings with quotes for proper JS evaluation
+                            if (typeof val === 'string') return `"${val}"`;
+                            return val;
                         }
-                        return match; // Keep it unchanged (e.g., numbers)
+                        return match;
                     });
-                            
+                    
+                    // Handle string concatenation (replace + with concat for strings)
+                    evalExpression = evalExpression.replace(/"[^"]*"\s*\+\s*"[^"]*"/g, match => {
+                        return match.replace("+", "concat");
+                    });
+                    
+                    // Clean up any potential harmful code
+                    if (evalExpression.includes("document") || 
+                        evalExpression.includes("window") || 
+                        evalExpression.includes("eval")) {
+                        throwError("Potentially unsafe expression", i);
+                    }
+                    
                     // Evaluate the expression safely
-                    let result = Function(`"use strict"; return (${evalExpression});`)();
-            
+                    let result;
+                    // Special case for string handling
+                    if (evalExpression.includes("concat")) {
+                        evalExpression = evalExpression.replace(/concat/g, "+");
+                    }
+                    
+                    result = Function(`"use strict"; return (${evalExpression});`)();
+                    
                     // Determine the result's type
                     let newType = typeof result;
-                    if (newType === "number") newType = "number";
-                    else if (typeof result === "boolean") newType = "boolean";
-                    else if (typeof result === "string") newType = "string";
-            
-                    // If variable exists, check type consistency
-                    if (variableTypes[varName] && variableTypes[varName] !== newType) {
-                        throwError(`Type mismatch: Variable '${varName}' was declared as ${variableTypes[varName]} but assigned ${newType}`, i);
-                    }
-            
+                    
                     // Store the result and its type
                     variables[varName] = result;
                     if (!variableTypes[varName]) {
-                        variableTypes[varName] = newType; // Store initial type
+                        variableTypes[varName] = newType;
                     }
-            
+                    
                     updateVariableViewer(variables);
                 } catch (error) {
-                    throwError(`Invalid expression: ${expression}`, i);
+                    throwError(`Invalid expression: ${expression} (${error.message})`, i);
                 }
             }
 
             // IF-THEN-ELSE-ENDIF Handling
-            else if (line.startsWith("IF")) {
-                let condition = line.substring(3, line.indexOf("THEN")).trim();
+            else if (upperLine.startsWith("IF")) {
+                let thenIndex = upperLine.indexOf("THEN");
+                if (thenIndex === -1) {
+                    throwError("Missing THEN in IF statement", i);
+                }
+                
+                let condition = line.substring(2, thenIndex).trim();
                 let isTrue = evaluateCondition(condition, variables);
-
+                
                 console.log(`IF condition '${condition}' evaluated to: ${isTrue}`);
                 ifStack.push({ isTrue, elseReached: false });
-
+                
                 if (!isTrue) {
-                    while (i < lines.length){
-                        let subLine = lines[i].toUpperCase().trim();
-                         if (subLine.startsWith("ELSE")) {
+                    // Skip to ELSE or ENDIF
+                    let depth = 1;
+                    let j = i + 1;
+                    
+                    while (j < lines.length && depth > 0) {
+                        let nextLine = lines[j].trim().toUpperCase();
+                        if (nextLine.startsWith("IF")) {
+                            depth++;
+                        } else if (nextLine.startsWith("ENDIF")) {
+                            depth--;
+                            if (depth === 0) {
+                                break;
+                            }
+                        } else if (nextLine.startsWith("ELSE") && depth === 1) {
                             ifStack[ifStack.length - 1].elseReached = true;
                             break;
-                        } else if (subLine.startsWith("ENDIF")) {
-                            break;
                         }
-                        console.log(`Skipping: ${lines[i]}`);
-                        i++;
+                        j++;
                     }
+                    
+                    if (j >= lines.length) {
+                        throwError("Missing ENDIF", i);
+                    }
+                    
+                    i = j;
                 }
-            } else if (line.startsWith("ELSE")) {
-                if (ifStack.length === 0) throwError("Unexpected ELSE", i);
+            } 
+            else if (upperLine.startsWith("ELSE")) {
+                if (ifStack.length === 0) {
+                    throwError("Unexpected ELSE without IF", i);
+                }
+                
                 let lastIf = ifStack[ifStack.length - 1];
-
+                
                 if (lastIf.isTrue) {
-                    console.log("Skipping ELSE block...");
-                    while (i < lines.length && !lines[i].toUpperCase().trim().startsWith("ENDIF")) {
-                        i++;
+                    // Skip to ENDIF
+                    let depth = 1;
+                    let j = i + 1;
+                    
+                    while (j < lines.length && depth > 0) {
+                        let nextLine = lines[j].trim().toUpperCase();
+                        if (nextLine.startsWith("IF")) {
+                            depth++;
+                        } else if (nextLine.startsWith("ENDIF")) {
+                            depth--;
+                            if (depth === 0) {
+                                break;
+                            }
+                        }
+                        j++;
                     }
+                    
+                    if (j >= lines.length) {
+                        throwError("Missing ENDIF", i);
+                    }
+                    
+                    i = j;
                 } else {
                     lastIf.elseReached = true;
-                    console.log("Executing ELSE block...");
                 }
-            } else if (line.startsWith("ENDIF")) {
-                console.log("Popping IF block from stack");
-                if (ifStack.length === 0) throwError("Unexpected ENDIF", i);
-                console.log("Popping IF block from stack");
+            }
+            else if (upperLine.startsWith("ENDIF")) {
+                if (ifStack.length === 0) {
+                    throwError("Unexpected ENDIF without IF", i);
+                }
                 ifStack.pop();
             }
 
             // FOR-DO-END Loop Handling
-            else if (line.startsWith("FOR")) {
-                let match = line.match(/FOR (\w+) = (\d+) TO (\d+) DO/);
-                if (match) {
-                    let [, varName, start, end] = match;
-                    start = parseInt(start);
-                    end = parseInt(end);
-                    variables[varName] = start;
-                    loopStack.push({ varName, start, end, startIndex: i });
+            else if (upperLine.startsWith("FOR")) {
+                let match = upperLine.match(/FOR\s+(\w+)\s*=\s*(\S+)\s+TO\s+(\S+)(\s+DO)?/i);
+                
+                if (!match) {
+                    throwError("Invalid FOR loop syntax. Expected: FOR variable = start TO end [DO]", i);
                 }
-            } else if (line === "END" && loopStack.length > 0) {
-                let loop = loopStack[loopStack.length - 1];
-                if (variables[loop.varName] < loop.end) {
-                    variables[loop.varName]++;
-                    i = loop.startIndex;
+                
+                let [, varName, startStr, endStr] = match;
+                
+                // Evaluate start and end values (they might be variables)
+                let start, end;
+                
+                if (isNaN(startStr) && variables[startStr] !== undefined) {
+                    start = variables[startStr];
                 } else {
-                    loopStack.pop();
+                    start = parseFloat(startStr);
+                }
+                
+                if (isNaN(endStr) && variables[endStr] !== undefined) {
+                    end = variables[endStr];
+                } else {
+                    end = parseFloat(endStr);
+                }
+                
+                if (isNaN(start) || isNaN(end)) {
+                    throwError("Invalid values in FOR loop", i);
+                }
+                
+                variables[varName] = start;
+                loopStack.push({ type: "FOR", varName, end, startIndex: i });
+                updateVariableViewer(variables);
+            } 
+            else if (upperLine === "END FOR" || (upperLine === "END" && loopStack.length > 0 && loopStack[loopStack.length - 1].type === "FOR")) {
+                let loop = loopStack[loopStack.length - 1];
+                
+                if (loop.type !== "FOR") {
+                    throwError("Unexpected END FOR - mismatch with loop type", i);
+                }
+                
+                variables[loop.varName]++;
+                updateVariableViewer(variables);
+                
+                if (variables[loop.varName] <= loop.end) {
+                    i = loop.startIndex; // Jump back to FOR statement
+                } else {
+                    loopStack.pop(); // Exit the loop
                 }
             }
 
             // WHILE-ENDWHILE Loop Handling
-            else if (line.startsWith("WHILE")) {
-                let condition = line.substring(6).trim();
+            else if (upperLine.startsWith("WHILE")) {
+                let condition = line.substring(5).trim();
+                
                 if (evaluateCondition(condition, variables)) {
                     loopStack.push({ type: "WHILE", condition, startIndex: i });
                 } else {
-                    while (i < lines.length && lines[i].toUpperCase().trim() !== "ENDWHILE") {
-                        i++;
+                    // Skip to ENDWHILE
+                    let depth = 1;
+                    let j = i + 1;
+                    
+                    while (j < lines.length && depth > 0) {
+                        let nextLine = lines[j].trim().toUpperCase();
+                        if (nextLine.startsWith("WHILE")) {
+                            depth++;
+                        } else if (nextLine.startsWith("ENDWHILE")) {
+                            depth--;
+                            if (depth === 0) {
+                                break;
+                            }
+                        }
+                        j++;
                     }
+                    
+                    if (j >= lines.length) {
+                        throwError("Missing ENDWHILE", i);
+                    }
+                    
+                    i = j;
                 }
-            } else if (line === "ENDWHILE") {
-                let loop = loopStack.pop();
-                if (!loop || loop.type !== "WHILE") throwError("Unexpected ENDWHILE", i);
+            } 
+            else if (upperLine === "ENDWHILE") {
+                if (loopStack.length === 0 || loopStack[loopStack.length - 1].type !== "WHILE") {
+                    throwError("Unexpected ENDWHILE without WHILE", i);
+                }
+                
+                let loop = loopStack[loopStack.length - 1];
+                
                 if (evaluateCondition(loop.condition, variables)) {
-                    i = loop.startIndex - 1;
+                    i = loop.startIndex; // Jump back to WHILE statement
+                } else {
+                    loopStack.pop(); // Exit the loop
                 }
             }
 
             // REPEAT-UNTIL Loop Handling
-            else if (line.startsWith("REPEAT")) {
+            else if (upperLine.startsWith("REPEAT")) {
                 loopStack.push({ type: "REPEAT", startIndex: i, iterations: 0 });
-            } else if (line.startsWith("UNTIL")) {
-                let condition = line.substring(6).trim();
-                let loop = loopStack.pop();
-                if (!loop || loop.type !== "REPEAT") throwError("Unexpected UNTIL", i);
-
+            } 
+            else if (upperLine.startsWith("UNTIL")) {
+                if (loopStack.length === 0 || loopStack[loopStack.length - 1].type !== "REPEAT") {
+                    throwError("Unexpected UNTIL without REPEAT", i);
+                }
+                
+                let condition = line.substring(5).trim();
+                let loop = loopStack[loopStack.length - 1];
+                
                 // Limit iterations to avoid infinite loops
                 loop.iterations++;
                 if (loop.iterations > 1000) {
                     throwError("Potential infinite loop detected in REPEAT-UNTIL", i);
                 }
-
+                
                 if (!evaluateCondition(condition, variables)) {
-                    i = loop.startIndex - 1;
+                    i = loop.startIndex; // Jump back to REPEAT statement
+                } else {
+                    loopStack.pop(); // Exit the loop
                 }
             }
 
             // END Handling
-            else if (line.startsWith("END")) {
-                if (stack.length === 0 || stack[stack.length - 1] !== "BEGIN") {
-                    throwError("Unexpected END", i);
-                }
+            else if (upperLine === "END" && (stack.length > 0 && stack[stack.length - 1] === "BEGIN")) {
                 stack.pop();
             }
 
@@ -274,44 +514,19 @@ function runPseudoCode() {
         }
 
         // Check for unclosed structures
-        if (stack.length > 0) throwError(`Missing END for ${stack[stack.length - 1]}`, i);
-        if (ifStack.length > 0) throwError("Missing ENDIF", i);
-        if (loopStack.length > 0) throwError("Missing END for loop", i);
+        if (stack.length > 0) throwError(`Missing END for ${stack[stack.length - 1]}`, lines.length - 1);
+        if (ifStack.length > 0) throwError("Missing ENDIF", lines.length - 1);
+        if (loopStack.length > 0) throwError(`Missing end statement for ${loopStack[loopStack.length - 1].type} loop`, lines.length - 1);
+        
+        if (outputDiv.innerHTML === "") {
+            outputDiv.innerHTML = "<em>Program executed with no output</em>";
+        }
+        
     } catch (error) {
         outputDiv.innerHTML = `<span style="color: red;">Error: ${error.message}</span>`;
+        console.error(error);
     }
 }
 
-function evaluateCondition(condition, variables) {
-    let [left, operator, right] = condition.split(" ");
-    
-    // Convert left and right to their proper values
-    left = isNaN(left) ? variables[left] || 0 : parseFloat(left);
-    right = isNaN(right) ? variables[right] || 0 : parseFloat(right);
-
-    console.log(`Evaluating Condition: ${left} ${operator} ${right}`);
-
-    switch (operator) {
-        case ">": return left > right;
-        case "<": return left < right;
-        case "==": return left == right;
-        case "!=": return left != right;
-        default: 
-            throwError(`Unknown operator: ${operator}`, -1);
-            return false;
-    }
-}
-
-
-function throwError(message, lineNumber) {
-    throw new Error(`${message} at line ${lineNumber + 1}`);
-}
-
-// Function to update the Variable Viewer
-function updateVariableViewer(variables) {
-    let variableDiv = document.getElementById("variables");
-    variableDiv.innerHTML = "<h3>Variables</h3>";
-    Object.keys(variables).forEach(varName => {
-        variableDiv.innerHTML += `<p><strong>${varName}</strong>: ${variables[varName]}</p>`;
-    });
-}
+// Export functions for use in HTML
+window.runPseudoCode = runPseudoCode;

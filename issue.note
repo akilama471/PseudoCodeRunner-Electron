@@ -1,0 +1,46 @@
+BEGIN
+
+    x = 5
+
+    y = 10
+
+    z = x + y
+
+    OUTPUT z
+
+    name = "Student"
+
+    greeting = "Hello, " + name
+
+    OUTPUT greeting
+
+END
+
+this example correctly work
+
+BEGIN
+    score = 85
+    IF score >= 90 THEN
+        OUTPUT "Grade: A"
+    ELSE
+        IF score >= 80 THEN
+            OUTPUT "Grade: B"
+        ELSE
+            OUTPUT "Grade: C"
+        ENDIF
+    ENDIF
+END
+
+when i run this example tyou gave me it return Error: Missing ENDIF at line 12
+
+BEGIN
+    sum = 0
+    FOR i = 1 TO 10 DO
+        sum = sum + i
+        OUTPUT i
+    END FOR
+    OUTPUT "Sum is:"
+    OUTPUT sum
+END
+
+when i run this example tyou gave me it return Error: Invalid expression: sum + i (i is not defined) at line 4
